@@ -16,7 +16,8 @@ Data lives in [Supabase](https://supabase.com); the web app is hosted on [Vercel
 - **Box totals** (Boxes tab): counts boxes by their size tags, meaning any tag ending in "box", such as
   "Small box". Shows the overall total, totals per size and per location, and can filter by another tag
   (e.g. "Moving to Aster Hill"). Also flags items named like a box ("01 Carton") that have no size tag yet
-- **Bulk actions**: select several items to move, tag or delete them together. Tap **Select**, or
+- **Bulk changes**: select several items, then change their location and category, add or remove tags, or
+  delete them, all in one go. The form appears on the right, or under **Change…** on a phone. Tap **Select**, or
   Ctrl-click (⌘-click) to add items and Shift-click to select a range; on a phone, press and hold an item.
   **Ctrl/⌘+A** selects everything in the list and **Esc** finishes
 - **Household sharing**: invite family members with a code; everyone sees the same inventory

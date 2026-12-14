@@ -6,6 +6,7 @@ import { summariseBoxes } from "@/lib/boxes";
 import { errorMessage } from "@/lib/format";
 import { archivedIds, childrenByParent, descendantIds, locationPath } from "@/lib/tree";
 import type { Category, Household, Item, Location, Selection, Tag } from "@/lib/types";
+import BulkEdit from "./BulkEdit";
 import ItemDetail from "./ItemDetail";
 import ItemForm from "./ItemForm";
 import ItemList from "./ItemList";
@@ -208,17 +209,32 @@ export default function Inventory({
 
   // The search box above the item list narrows whatever the list is showing.
   const [listQuery, setListQuery] = useState("");
+  // Multi-select in the item list; the right-hand pane edits the picked items.
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+
+  // A short confirmation at the bottom of the screen, e.g. "Updated 3 items."
+  const [notice, setNotice] = useState<{ text: string; at: number } | null>(null);
+  const showNotice = useCallback((text: string) => setNotice({ text, at: Date.now() }), []);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
   const listItems = useMemo(
     () => (searching ? viewItems : filterByText(viewItems, listQuery)),
     [searching, filterByText, viewItems, listQuery],
   );
 
   const selectedItem = items.find((i) => i.id === selectedItemId) ?? null;
+  const pickedItems = useMemo(() => listItems.filter((i) => picked.has(i.id)), [listItems, picked]);
 
   function select(sel: Selection) {
     setSelection(sel);
     setQuery("");
     setListQuery("");
+    setSelecting(false);
+    setPicked(new Set());
     setPane("list");
   }
 
@@ -292,12 +308,41 @@ export default function Inventory({
           onIncludeSub={selection.kind === "location" && selection.id && !searching ? setIncludeSub : undefined}
           searchArchived={searchArchived}
           onSearchArchived={searching && data.archived.size > 0 ? setSearchArchived : undefined}
-          onChanged={() => reload({ items: true })}
+          selecting={selecting}
+          onSelecting={setSelecting}
+          picked={picked}
+          onPicked={setPicked}
+          onChanged={() => reload({ items: true, categories: true, tags: true })}
+          onNotice={showNotice}
         />
       </div>
 
       <div className={`${pane === "detail" ? "flex" : "hidden"} min-w-0 flex-1 md:flex`}>
-        {selectedItem ? (
+        {selecting ? (
+          <div className="flex-1 overflow-y-auto bg-bg p-3 sm:p-4">
+            {pickedItems.length > 0 ? (
+              <div className="card p-4">
+                <BulkEdit
+                  data={data}
+                  items={pickedItems}
+                  onApplied={async (summary) => {
+                    showNotice(summary);
+                    await reload({ items: true, categories: true, tags: true });
+                  }}
+                  onDeleted={async (summary) => {
+                    showNotice(summary);
+                    setSelecting(false);
+                    setPicked(new Set());
+                    setSelectedItemId(null);
+                    await reload({ items: true });
+                  }}
+                />
+              </div>
+            ) : (
+              <p className="pt-20 text-center text-sm text-muted">Tick items in the list to change them together.</p>
+            )}
+          </div>
+        ) : selectedItem ? (
           <ItemDetail
             key={selectedItem.id}
             data={data}
@@ -323,6 +368,15 @@ export default function Inventory({
           </div>
         )}
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className="fixed bottom-24 left-1/2 z-50 md:bottom-6 -translate-x-1/2 rounded-full bg-text px-4 py-2 text-sm text-bg shadow-lg"
+        >
+          {notice.text}
+        </div>
+      )}
 
       {itemForm && (
         <ItemForm
