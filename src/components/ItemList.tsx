@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { addTagToItems, deleteItems, moveItems } from "@/lib/data";
 import { errorMessage, formatTotals } from "@/lib/format";
 import { flattenTree, locationPath } from "@/lib/tree";
@@ -78,6 +78,97 @@ export default function ItemList({
       return next;
     });
   }
+
+  // Where a Shift-click range starts: the item last clicked, opened or picked.
+  const anchor = useRef<string | null>(null);
+
+  // Starting to select with Ctrl/Cmd- or Shift-click keeps the item that is
+  // open beside the list, like a file manager does. A long press on a phone
+  // doesn't: there the open item isn't on screen.
+  function startSelecting(ids: string[], keepOpen = true) {
+    if (selecting) {
+      setPicked((prev) => new Set([...prev, ...ids]));
+      return;
+    }
+    const open = keepOpen && selectedId && items.some((i) => i.id === selectedId) ? [selectedId] : [];
+    setSelecting(true);
+    setPicked(new Set([...open, ...ids]));
+  }
+
+  function selectRange(to: string) {
+    const ids = sorted.map((i) => i.id);
+    const from = anchor.current ?? selectedId;
+    const a = from ? ids.indexOf(from) : -1;
+    const b = ids.indexOf(to);
+    if (a < 0) {
+      startSelecting([to]);
+    } else {
+      startSelecting(ids.slice(Math.min(a, b), Math.max(a, b) + 1));
+    }
+  }
+
+  function handleClick(e: React.MouseEvent, id: string) {
+    if (longPressed.current) {
+      longPressed.current = false;
+      return;
+    }
+    if (e.shiftKey) {
+      selectRange(id);
+      return;
+    }
+    anchor.current = id;
+    if (e.metaKey || e.ctrlKey) {
+      if (selecting) togglePick(id);
+      else startSelecting([id]);
+    } else if (selecting) {
+      togglePick(id);
+    } else {
+      onOpen(id);
+    }
+  }
+
+  // Press and hold an item on a touch screen to start selecting.
+  const longPressed = useRef(false);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pressStart = useRef<{ x: number; y: number } | null>(null);
+  function cancelPress() {
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+  }
+  function handlePointerDown(e: React.PointerEvent, id: string) {
+    if (e.pointerType === "mouse") return;
+    longPressed.current = false;
+    pressStart.current = { x: e.clientX, y: e.clientY };
+    cancelPress();
+    pressTimer.current = setTimeout(() => {
+      longPressed.current = true;
+      anchor.current = id;
+      if (selecting) togglePick(id);
+      else startSelecting([id], false);
+      navigator.vibrate?.(15);
+    }, 500);
+  }
+  function handlePointerMove(e: React.PointerEvent) {
+    const s = pressStart.current;
+    if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) cancelPress(); // scrolling
+  }
+
+  // Escape leaves selection; Ctrl/Cmd+A selects everything in the list.
+  useEffect(() => {
+    if (!selecting || bulk) return;
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, select");
+      if (e.key === "Escape") {
+        setSelecting(false);
+        setPicked(new Set());
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && !typing) {
+        e.preventDefault();
+        setPicked(new Set(items.map((i) => i.id)));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selecting, bulk, items]);
 
   async function runBulk(fn: () => Promise<void>) {
     setBusy(true);
@@ -159,6 +250,7 @@ export default function ItemList({
           <span className="flex-1" />
           <button
             className="rounded-md px-2 py-1 font-medium text-accent hover:bg-bg"
+            title="Tip: Ctrl-click (Cmd-click on a Mac) or Shift-click items to select them. On a phone, press and hold an item."
             onClick={() => {
               setSelecting(!selecting);
               setPicked(new Set());
@@ -182,8 +274,17 @@ export default function ItemList({
           return (
             <li key={it.id}>
               <button
-                className={`flex w-full items-center gap-3 border-b border-line px-4 py-2.5 text-left ${active ? "bg-accent text-white" : "hover:bg-bg"}`}
-                onClick={() => (selecting ? togglePick(it.id) : onOpen(it.id))}
+                className={`flex w-full items-center gap-3 border-b border-line px-4 py-2.5 text-left select-none [-webkit-touch-callout:none] ${active ? "bg-accent text-white" : "hover:bg-bg"}`}
+                aria-pressed={selecting ? active : undefined}
+                onClick={(e) => handleClick(e, it.id)}
+                // Shift-click would otherwise highlight text across the list.
+                onMouseDown={(e) => e.shiftKey && e.preventDefault()}
+                onPointerDown={(e) => handlePointerDown(e, it.id)}
+                onPointerMove={handlePointerMove}
+                onPointerUp={cancelPress}
+                onPointerCancel={cancelPress}
+                onPointerLeave={cancelPress}
+                onContextMenu={(e) => longPressed.current && e.preventDefault()}
               >
                 {selecting && (
                   <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${active ? "border-white bg-white text-accent" : "border-line"}`}>
@@ -217,7 +318,12 @@ export default function ItemList({
       </ul>
 
       {selecting && (
-        <footer className="flex items-center gap-2 border-t border-line p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm">
+        <p className="hidden border-t border-line px-3 pt-1.5 text-xs text-muted md:block">
+          Ctrl-click (⌘-click on a Mac) adds or removes · Shift-click selects a range · Esc to finish
+        </p>
+      )}
+      {selecting && (
+        <footer className="flex items-center gap-2 border-t border-line p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm md:border-t-0">
           <button className="rounded-md px-2 py-1 text-accent" onClick={() => setPicked(new Set(pickedIds.length === items.length ? [] : items.map((i) => i.id)))}>
             {pickedIds.length === items.length && items.length > 0 ? "None" : "All"}
           </button>

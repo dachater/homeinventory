@@ -16,7 +16,9 @@ Data lives in [Supabase](https://supabase.com); the web app is hosted on [Vercel
 - **Box totals** (Boxes tab): counts boxes by their size tags, meaning any tag ending in "box", such as
   "Small box". Shows the overall total, totals per size and per location, and can filter by another tag
   (e.g. "Moving to Aster Hill"). Also flags items named like a box ("01 Carton") that have no size tag yet
-- **Bulk actions**: select several items to move, tag or delete them together
+- **Bulk actions**: select several items to move, tag or delete them together. Tap **Select**, or
+  Ctrl-click (⌘-click) to add items and Shift-click to select a range; on a phone, press and hold an item.
+  **Ctrl/⌘+A** selects everything in the list and **Esc** finishes
 - **Household sharing**: invite family members with a code; everyone sees the same inventory
 - **CSV import** with column matching (for your UnderMyRoof export) and **CSV export** for backups
 - Works on phone, tablet and desktop; can be added to the home screen
