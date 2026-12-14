@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { addTagToItems, deleteItems, moveItems } from "@/lib/data";
-import { errorMessage, formatTotals } from "@/lib/format";
-import { flattenTree, locationPath } from "@/lib/tree";
+import { formatTotals } from "@/lib/format";
+import { locationPath } from "@/lib/tree";
 import type { Item, Location } from "@/lib/types";
 import { BackIcon, PencilIcon, PlusIcon, SearchIcon } from "./icons";
+import BulkEdit from "./BulkEdit";
 import type { InventoryData } from "./Inventory";
 import Modal from "./Modal";
 
@@ -29,7 +29,12 @@ export default function ItemList({
   totalCount,
   listQuery,
   onListQuery,
+  selecting,
+  onSelecting,
+  picked,
+  onPicked,
   onChanged,
+  onNotice,
 }: {
   data: InventoryData;
   title: string;
@@ -50,13 +55,18 @@ export default function ItemList({
   // Undefined hides the box (e.g. while the sidebar search is in use).
   listQuery?: string;
   onListQuery: (q: string) => void;
+  // Multi-select lives in Inventory so the right-hand pane can edit the selection.
+  selecting: boolean;
+  onSelecting: (v: boolean) => void;
+  picked: Set<string>;
+  onPicked: (update: Set<string> | ((prev: Set<string>) => Set<string>)) => void;
   onChanged: () => Promise<void> | void;
+  onNotice: (text: string) => void;
 }) {
   const [sort, setSort] = useState<SortKey>("name");
-  const [selecting, setSelecting] = useState(false);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [bulk, setBulk] = useState<"move" | "tag" | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const setSelecting = onSelecting;
+  const setPicked = onPicked;
 
   const sorted = useMemo(() => {
     const list = [...items];
@@ -155,7 +165,7 @@ export default function ItemList({
 
   // Escape leaves selection; Ctrl/Cmd+A selects everything in the list.
   useEffect(() => {
-    if (!selecting || bulk) return;
+    if (!selecting || bulkOpen) return;
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, select");
       if (e.key === "Escape") {
@@ -168,22 +178,8 @@ export default function ItemList({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selecting, bulk, items]);
+  }, [selecting, bulkOpen, items, setSelecting, setPicked]);
 
-  async function runBulk(fn: () => Promise<void>) {
-    setBusy(true);
-    try {
-      await fn();
-      await onChanged();
-      setPicked(new Set());
-      setSelecting(false);
-      setBulk(null);
-    } catch (e) {
-      alert(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <section className="flex h-full w-full flex-col border-r border-line bg-panel">
@@ -328,77 +324,33 @@ export default function ItemList({
             {pickedIds.length === items.length && items.length > 0 ? "None" : "All"}
           </button>
           <span className="flex-1 text-muted">{pickedIds.length} selected</span>
-          <button className="btn" disabled={!pickedIds.length || busy} onClick={() => setBulk("move")}>Move</button>
-          <button className="btn" disabled={!pickedIds.length || busy || !data.tags.length} onClick={() => setBulk("tag")}>Tag</button>
-          <button
-            className="btn-danger"
-            disabled={!pickedIds.length || busy}
-            onClick={() => {
-              if (confirm(`Delete ${pickedIds.length} item(s) and their photos and files? This can't be undone.`)) {
-                runBulk(() => deleteItems(pickedIds));
-              }
-            }}
-          >
-            Delete
+          <span className="hidden text-xs text-muted md:inline">Change them on the right →</span>
+          <button className="btn-primary md:hidden" disabled={!pickedIds.length} onClick={() => setBulkOpen(true)}>
+            Change…
           </button>
         </footer>
       )}
 
-      {bulk === "move" && (
-        <PickerModal
-          title={`Move ${pickedIds.length} item(s) to…`}
-          options={[
-            { id: "", label: "(unspecified)", depth: 0 },
-            ...flattenTree(data.children, data.archived).map(({ loc, depth }) => ({ id: loc.id, label: loc.name, depth })),
-          ]}
-          busy={busy}
-          onClose={() => setBulk(null)}
-          onPick={(id) => runBulk(() => moveItems(pickedIds, id || null))}
-        />
-      )}
-      {bulk === "tag" && (
-        <PickerModal
-          title={`Add a tag to ${pickedIds.length} item(s)`}
-          options={data.tags.map((t) => ({ id: t.id, label: t.name, depth: 0, color: t.color }))}
-          busy={busy}
-          onClose={() => setBulk(null)}
-          onPick={(id) => runBulk(() => addTagToItems(pickedIds, id))}
-        />
+      {bulkOpen && pickedIds.length > 0 && (
+        <Modal title="Change selected items" onClose={() => setBulkOpen(false)}>
+          <BulkEdit
+            data={data}
+            items={items.filter((i) => picked.has(i.id))}
+            onApplied={async (summary) => {
+              onNotice(summary);
+              await onChanged();
+            }}
+            onDeleted={async (summary) => {
+              onNotice(summary);
+              setBulkOpen(false);
+              setSelecting(false);
+              setPicked(new Set());
+              await onChanged();
+            }}
+          />
+        </Modal>
       )}
     </section>
   );
 }
 
-function PickerModal({
-  title,
-  options,
-  busy,
-  onClose,
-  onPick,
-}: {
-  title: string;
-  options: { id: string; label: string; depth: number; color?: string }[];
-  busy: boolean;
-  onClose: () => void;
-  onPick: (id: string) => void;
-}) {
-  return (
-    <Modal title={title} onClose={onClose}>
-      <ul className="-mx-2">
-        {options.map((o) => (
-          <li key={o.id}>
-            <button
-              disabled={busy}
-              className="flex w-full items-center gap-2 rounded-lg py-2 pr-2 text-left text-sm hover:bg-bg"
-              style={{ paddingLeft: 8 + o.depth * 16 }}
-              onClick={() => onPick(o.id)}
-            >
-              {o.color && <span className="h-2.5 w-2.5 rounded-full" style={{ background: o.color }} />}
-              {o.label}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </Modal>
-  );
-}

@@ -62,30 +62,47 @@ export async function saveItem(
   return itemId!;
 }
 
+// Bulk changes go in batches so long id lists stay within URL length limits.
+function batches<T>(list: T[], size = 100): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
 export async function deleteItems(ids: string[]) {
-  if (!ids.length) return;
-  const files: { storage_path: string }[] = check(
-    await supabase.from("item_files").select("storage_path").in("item_id", ids),
-  );
-  if (files.length) {
-    const { error } = await supabase.storage.from(FILES_BUCKET).remove(files.map((f) => f.storage_path));
-    if (error) throw error;
+  for (const part of batches(ids)) {
+    const files: { storage_path: string }[] = check(
+      await supabase.from("item_files").select("storage_path").in("item_id", part),
+    );
+    if (files.length) {
+      const { error } = await supabase.storage.from(FILES_BUCKET).remove(files.map((f) => f.storage_path));
+      if (error) throw error;
+    }
+    check(await supabase.from("items").delete().in("id", part));
   }
-  check(await supabase.from("items").delete().in("id", ids));
 }
 
-export async function moveItems(ids: string[], locationId: string | null) {
-  if (!ids.length) return;
-  check(await supabase.from("items").update({ location_id: locationId }).in("id", ids));
-}
+export type BulkChange = {
+  locationId?: string | null; // undefined = leave as is, null = (unspecified)
+  categoryId?: string | null; // undefined = leave as is, null = no category
+  addTagIds?: string[];
+  removeTagIds?: string[];
+};
 
-export async function addTagToItems(ids: string[], tagId: string) {
-  if (!ids.length) return;
-  check(
-    await supabase
-      .from("item_tags")
-      .upsert(ids.map((item_id) => ({ item_id, tag_id: tagId })), { ignoreDuplicates: true }),
-  );
+export async function updateItems(ids: string[], change: BulkChange) {
+  const fields: Record<string, string | null> = {};
+  if (change.locationId !== undefined) fields.location_id = change.locationId;
+  if (change.categoryId !== undefined) fields.category_id = change.categoryId;
+  for (const part of batches(ids)) {
+    if (Object.keys(fields).length) check(await supabase.from("items").update(fields).in("id", part));
+    if (change.removeTagIds?.length) {
+      check(await supabase.from("item_tags").delete().in("item_id", part).in("tag_id", change.removeTagIds));
+    }
+    if (change.addTagIds?.length) {
+      const rows = part.flatMap((item_id) => change.addTagIds!.map((tag_id) => ({ item_id, tag_id })));
+      check(await supabase.from("item_tags").upsert(rows, { ignoreDuplicates: true }));
+    }
+  }
 }
 
 export async function saveLocation(
