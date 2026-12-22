@@ -2,9 +2,10 @@
 
 import { useMemo, useState } from "react";
 import type { Location, Selection } from "@/lib/types";
-import { ChevronIcon, GearIcon, PencilIcon, PlusIcon, SearchIcon } from "./icons";
+import { ChevronIcon, GearIcon, PencilIcon, PlusIcon } from "./icons";
 import BoxesPanel from "./BoxesPanel";
 import type { InventoryData } from "./Inventory";
+import SearchBox from "./SearchBox";
 
 export type SidebarMode = "locations" | "categories" | "tags" | "boxes";
 
@@ -119,20 +120,7 @@ export default function Sidebar({
         </button>
       </header>
 
-      <div className="px-4 pb-3">
-        <label className="relative block">
-          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted">
-            <SearchIcon className="h-4 w-4" />
-          </span>
-          <input
-            className="input pl-9"
-            type="search"
-            placeholder="Search all items"
-            value={query}
-            onChange={(e) => onQuery(e.target.value)}
-          />
-        </label>
-      </div>
+      <SearchBox className="px-4 pb-3" value={query} onSearch={onQuery} placeholder="Search all items" />
 
       <div className="mx-4 mb-2 grid grid-cols-4 rounded-lg bg-bg p-0.5 text-sm">
         {MODES.map((m) => (

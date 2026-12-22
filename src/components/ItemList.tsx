@@ -4,9 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { formatTotals } from "@/lib/format";
 import { locationPath } from "@/lib/tree";
 import type { Item, Location } from "@/lib/types";
-import { BackIcon, PencilIcon, PlusIcon, SearchIcon } from "./icons";
+import { BackIcon, PencilIcon, PlusIcon } from "./icons";
 import BulkEdit from "./BulkEdit";
 import type { InventoryData } from "./Inventory";
+import SearchBox from "./SearchBox";
 import Modal from "./Modal";
 
 type SortKey = "name" | "updated" | "value";
@@ -211,19 +212,7 @@ export default function ItemList({
           </button>
         </div>
         {listQuery !== undefined && (
-          <label className="relative mt-2 block">
-            <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-muted">
-              <SearchIcon className="h-3.5 w-3.5" />
-            </span>
-            <input
-              className="input py-1.5 pl-8"
-              type="search"
-              placeholder={`Search in ${title}`}
-              aria-label={`Search in ${title}`}
-              value={listQuery}
-              onChange={(e) => onListQuery(e.target.value)}
-            />
-          </label>
+          <SearchBox className="mt-2" compact value={listQuery} onSearch={onListQuery} placeholder={`Search in ${title}`} />
         )}
         <div className="mt-2 flex items-center gap-2 text-xs">
           <select className="rounded-md border border-line bg-panel px-2 py-1" value={sort} onChange={(e) => setSort(e.target.value as SortKey)} aria-label="Sort">
